@@ -1,0 +1,46 @@
+version: "3.9"
+
+services:
+  txmit:
+    build: .
+    container_name: txmit
+    network_mode: "host"
+    volumes:
+      # Mount direktori CSV untuk input data dari FTP
+      #- /var/www/html/FTP:/app/csv
+      # Mount config dan logs agar data persisten di luar container
+      - ./csv:/app/csv
+      - ./config:/app/config
+      - ./logs:/app/logs
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    restart: always
+
+  db:
+    image: mysql:8.0
+    container_name: mysql_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: logix
+      MYSQL_DATABASE: logix
+      MYSQL_USER: logix
+      MYSQL_PASSWORD: logix
+    volumes:
+      - db_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: phpmyadmin
+    restart: always
+    depends_on:
+      - db
+    environment:
+      PMA_HOST: db
+      MYSQL_ROOT_PASSWORD: logix
+    ports:
+      - "8080:80"
+
+volumes:
+  db_data:
