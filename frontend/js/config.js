@@ -14,6 +14,13 @@ async function loadConfiguration() {
         if (document.getElementById('config-device-id')) {
             document.getElementById('config-device-id').value = config.device_id || '';
         }
+        if (document.getElementById('config-web-username')) {
+            document.getElementById('config-web-username').value = config.web_username || '';
+        }
+        if (document.getElementById('config-web-password')) {
+            document.getElementById('config-web-password').value = config.web_password || '';
+        }
+
         
         // Database
         if (document.getElementById('config-db-host')) {
@@ -97,6 +104,8 @@ async function saveConfiguration() {
                 // General
                 timezone: document.getElementById('config-timezone')?.value || 'Asia/Jakarta',
                 device_id: document.getElementById('config-device-id')?.value || '',
+                web_username: document.getElementById('config-web-username')?.value || '',
+                web_password: document.getElementById('config-web-password')?.value || '',
                 
                 // Database
                 db_host: document.getElementById('config-db-host')?.value || '',

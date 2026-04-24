@@ -1,5 +1,138 @@
 # txmit — Water Quality Monitoring System (WQMS)
 
+Sistem *monitoring* kualitas air (WQMS) berupa *backend service* yang memproses hasil rekaman sensor (dari file CSV) dan mendistribusikannya secara otomatis ke portal Server.  
+Dibangun menggunakan **Go 1.22**.
+
+---
+
+## Daftar Isi
+1. [Tentang Proyek](#tentang-proyek)
+2. [Arsitektur & Alur Program](#arsitektur--alur-program)
+3. [Struktur Folder](#struktur-folder)
+4. [Persyaratan Sistem](#persyaratan-sistem)
+5. [Instalasi & Penggunaan](#instalasi--penggunaan)
+6. [Konfigurasi via Dashboard](#konfigurasi-via-dashboard)
+7. [API & Logging](#api--logging)
+
+---
+
+## Tentang Proyek
+- **Jenis Proyek**: *Backend Service* dengan *Background Scheduler* yang terintegrasi *Web Dashboard* MVC statis & REST API bawaan.
+- **Target User**: Operator pabrik, teknisi lingkungan industri, dan pengelola IPAL (Instalasi Pengolahan Air Limbah) yang diwajibkan menyinkronkan data *Water Quality* mereka ke server pusat.
+- **Fitur Utama**:
+  - Auto-polling file CSV per menit dari direktori yang ditentukan (umumnya *output* FTP alat sensor fisik).
+  - Mekanisme *Queuing* data tangguh menggunakan *MySQL*.
+  - Sinkronisasi REST ke endpoint API **HAS** & **KLHK SIMPONI** (berikut sistem Payload Authentication/JWT).
+  - Mekanisme *autoclean* & rotasi otomatis file log (maksimum 10 MB per log).
+  - *Web UI Dashboard* untuk memantau data, memicu paksa (*manual trigger*) pengiriman/retry, dan mengubah konfigurasi target API.
+
+## Arsitektur & Alur Program
+Binary `txmit` mengeksekusi 5 *background worker* (goroutine) dan 1 HTTP server berjalan konkuren di *single process*:
+
+1. **CSV Processor**: Membaca file CSV di subfolder `csv/` setiap 1 menit, mengekstrak data sensor, dan menyimpannya ke MySQL (`tmp`).
+2. **HAS Sender**: Menarik antrian di `tmp` yang belum dikirim ke HAS, lalu mengirim ke API Portal HAS setiap menit.
+3. **KLHK Send**: Mengirim rilis rutin (antrian dengan status `pending`) ke API KLHK tepat di menit ke-`0` pada setiap jamnya.
+4. **KLHK Retry**: Jika transmisi ke KLHK gagal, status akan berubah menjadi `retry`. Sistem akan otomatis mencoba pengiriman ulang hanya pada interval menit target (Contoh: `5, 10, 15`).
+5. **Log Rotator**: Memantau kapasitas output ukuran seluruh modul log aplikasi. Melakukan rotasi historis jika log `> 10 MB`. 
+6. **Web Server**: Menjadi *host* untuk Frontend statis dan melayani REST API di *port default* `5010`.
+
+## Struktur Folder
+Berikut adalah arsitektur struktur kode sumber pada modul sistem:
+
+```text
+txmit/
+├── backend/              # Inti Sistem & Worker Services
+│   ├── config/           # Resolusi AppDir dinamis & koneksi pengaturan SQLite 
+│   ├── csv/              # File watcher & ekstraktor variabel sensor (parser)
+│   ├── db/               # Koneksi MySQL & Auto-migrasi tabel data
+│   ├── has/              # Modul HTTP Sender menuju infrastruktur HAS Portal
+│   ├── klhk/             # Scheduler KLHK (JWT generator, packager & retry engine)
+│   ├── logrotate/        # Manajemen kapasitas log terproteksi
+│   └── web/              # Gin HTTP Router, Dashboard Engine & Manajemen Sesi
+├── frontend/             # Laman Administratif Statis (HTML, Dashboard CSS, Vanilla JS)
+├── main.go               # Entry Point Aplikasi & Launcher Goroutine
+├── docker-compose.yml    # Orkestrasi Container untuk koneksi Web & Database
+├── Dockerfile            # Resep rilis Alpine multi-stage build (No CGO)
+├── Makefile              # Jalan pintas development (run, build, docker-up, db, logs)
+└── .env.example          # Tata dasar file environment override lokasi AppDir
+```
+
+> **Catatan Direktori Runtime:** Konfigurasi database (`config/config.db`), sumber data CSV (`csv/`), dan histori log eksekusi (`logs/`) tidak dipaksa kaku. Skema resolusi `AppDir` akan menyesuaikan otomatis target (CWD ketika lokal *"go run ."*, dan root `/app/` ketika berjalan di *Docker*). 
+
+## Persyaratan Sistem
+- **Go** (Minimal versi 1.22) *untuk pengembangan/build lokal.*
+- **Docker** & **Docker Compose** *(Rekomendasi untuk produksi isolasi).*
+- **MySQL 8.0+** *(Otomatis hidup jika menggunakan arsitektur Docker Compose di atas).*
+
+---
+
+## Instalasi & Penggunaan
+
+Sistem dibekali mekanisme resolusi folder `AppDir` cerdas. Menjalannya via lokal (CWD) atau via kontainer tidak memerlukan setup kaku.
+
+### 1. Menjalankan via Docker (Produksi Berkala)
+Sangat terstandarisasi untuk mengisolasi service API Go dengan Database MySQL.
+
+```bash
+# Build binary otomatis dengan docker-compose
+make deploy
+
+# Atau menggunakan command manual:
+# docker-compose up --build -d
+```
+Setelah berjalan, semua file input cukup diarahkan atau di-*drop* ke direktori `./csv/` host.
+Untuk mengawasi performa log dari container:
+```bash
+make docker-logs
+```
+
+### 2. Menjalankan secara Lokal
+Berguna jika MySQL telah dikelola di server terpisah dan Anda hanya ingin testing atau iterasi lokal.
+
+```bash
+# 1. Unduh Go module
+go mod tidy
+
+# 2. (Opsional) Jika direktori aplikasi terpisah, override env manual:
+cp .env.example .env
+
+# 3. Jalankan service (Otomatis mendeteksi MySQL di localhost:3306)
+make run
+# Alternatif: go run .
+```
+
+---
+
+## Konfigurasi via Dashboard 
+Sebagian besar konfigurasi (selain koneksi string database di docker / variabel AppDir) tidak dikunci di berkas `.env`, melainkan dikendalikan secara transaksional di database **SQLite** (`config/config.db`).  
+Pengaturan bisa diganti kapan saja agar integrasi tidak mengalami *downtime*.
+
+1. Akses web aplikasi: `http://localhost:5010`
+2. **Login default**: Pengguna: `admin` | Sandi: `admin`
+3. Tuju menu **Config** via Sidebar:
+   - **Database Host**: Pengaturan IP dan Username MySQL (wajib sinkron dengan target server/docker db).
+   - **Profil Pengirim**: ID Perangkat, Garis Lintang/Bujur Sensor, dan Label Lokasi SPARING.
+   - **Service API & Auth**: Togel On/Off, Endpoint URL, Secret Token API, target menit untuk repetisi koneksi, serta parameter-sensor apa saja yang akan dirangkum.
+
+## API & Logging
+
+### Struktur Log Terproteksi
+Sistem dipecah membuang laporan konsol ke beberapa stream yang berbeda (sudah dijamin rotasinya via limitasi ukuran `logrotate.go`):
+- Akses semua gabungan modul log via CLI Lokal:  
+  `make logs`
+- Log File spesifik (bisa diintip *live* melalui UI **Dashboard web > halaman Logs**):
+  - `main.log`: Log alur utilitas input, utilitas core goroutine & sinkronisasi CSV.
+  - `web.log`: Eksepsi web server, UI request klien, session. 
+  - `send.log` / `retry.log`: Transaksi interaksi HTTPS & error *payload* di server instansi KLHK.
+  - `has-send.log`: Transaksi khusus untuk layanan swasta infrastruktur HAS.
+
+### Rute Administratif Utama
+*Web backend server* (`backend/web/server.go`) telah dilindungi cookie session. Beberapa fungsional utama REST *internal-dashboard*:
+- `GET /api/stats` : Menampilkan ringkasan baris data yang mengantri (pending, retry) dan sukses direkam.
+- `POST /api/send/manual` : Mem-bypaas logika timer sistem dengan memaksa kirim sisa tumpukan antrian secara manual ke instansi tujuan.
+- `POST /api/retry/manual` : Memerintah engine modul untuk mengulangi baris-baris data `retry` secara spesifik, tanpa tunduk pada hitungan target waktu.
+- `GET /api/logs/:type` : Pipa keluaran murni log *realtime* aplikasi.# txmit — Water Quality Monitoring System (WQMS)
+
 Sistem monitoring kualitas air yang mengirimkan data sensor ke portal **HAS** dan **KLHK** secara otomatis.  
 Dibangun dengan **Go 1.22**.
 
@@ -124,7 +257,7 @@ http://localhost:5010
 
 Login default:
 - **Username:** `admin`
-- **Password:** `has123456`
+- **Password:** `admin`
 
 ---
 

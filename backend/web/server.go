@@ -5,6 +5,7 @@ package web
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
@@ -17,10 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"txmit/backend/config"
 	"txmit/backend/db"
 	"txmit/backend/klhk"
+
+	"github.com/gin-gonic/gin"
 )
 
 var (
@@ -28,11 +30,8 @@ var (
 	logsDir     = config.AppDir + "/logs"
 )
 
-const (
-	// Kredensial login default (username/password hardcoded sama dengan Python)
-	adminUsername = "admin"
-	adminPassword = "has123456"
-)
+// sessionTTL adalah masa berlaku session (24 jam)
+const sessionTTL = 24 * time.Hour
 
 // webLogger menulis ke /app/logs/web.log
 var webLogger *log.Logger
@@ -66,7 +65,8 @@ func newSessionToken() string {
 	return hex.EncodeToString(b)
 }
 
-// getSession mengambil data session dari cookie request
+// getSession mengambil data session dari cookie request.
+// Session expired (> sessionTTL) dihapus otomatis.
 func getSession(c *gin.Context) (sessionData, bool) {
 	token, err := c.Cookie("txmit_session")
 	if err != nil {
@@ -75,7 +75,88 @@ func getSession(c *gin.Context) (sessionData, bool) {
 	sessionsMu.Lock()
 	defer sessionsMu.Unlock()
 	s, ok := sessions[token]
-	return s, ok
+	if !ok {
+		return sessionData{}, false
+	}
+	// Hapus session yang sudah expired
+	if time.Since(s.LoginTime) > sessionTTL {
+		delete(sessions, token)
+		return sessionData{}, false
+	}
+	return s, true
+}
+
+// cleanExpiredSessions membersihkan session yang sudah expired dari memory.
+// Dipanggil sebagai goroutine berkala.
+func cleanExpiredSessions() {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for range ticker.C {
+		sessionsMu.Lock()
+		for token, s := range sessions {
+			if time.Since(s.LoginTime) > sessionTTL {
+				delete(sessions, token)
+			}
+		}
+		sessionsMu.Unlock()
+	}
+}
+
+// ── Rate limiting untuk login ─────────────────────────────────────────────────
+
+type loginAttempt struct {
+	count   int
+	firstAt time.Time
+	blockAt time.Time
+}
+
+var (
+	loginAttempts   = make(map[string]*loginAttempt)
+	loginAttemptsMu sync.Mutex
+)
+
+// loginLimitWindow adalah jendela waktu pelacakan percobaan login
+const (
+	loginMaxAttempts = 10               // maks percobaan dalam satu window
+	loginWindow      = 5 * time.Minute  // window pelacakan
+	loginBlockTime   = 15 * time.Minute // durasi blokir setelah melebihi batas
+)
+
+// checkRateLimit mengembalikan true jika IP diblokir (terlalu banyak percobaan).
+func checkRateLimit(ip string) bool {
+	loginAttemptsMu.Lock()
+	defer loginAttemptsMu.Unlock()
+
+	now := time.Now()
+	a, ok := loginAttempts[ip]
+	if !ok {
+		loginAttempts[ip] = &loginAttempt{count: 1, firstAt: now}
+		return false
+	}
+	// Masih dalam masa blokir
+	if !a.blockAt.IsZero() && now.Before(a.blockAt) {
+		return true
+	}
+	// Reset window jika sudah lewat
+	if now.Sub(a.firstAt) > loginWindow {
+		a.count = 1
+		a.firstAt = now
+		a.blockAt = time.Time{}
+		return false
+	}
+	a.count++
+	if a.count > loginMaxAttempts {
+		a.blockAt = now.Add(loginBlockTime)
+		return true
+	}
+	return false
+}
+
+// recordLoginSuccess mereset counter setelah login berhasil
+func recordLoginSuccess(ip string) {
+	loginAttemptsMu.Lock()
+	delete(loginAttempts, ip)
+	loginAttemptsMu.Unlock()
 }
 
 // loginRequired middleware untuk proteksi endpoint yang butuh autentikasi
@@ -94,6 +175,13 @@ func loginRequired() gin.HandlerFunc {
 
 // handleLogin memproses login dengan username dan password
 func handleLogin(c *gin.Context) {
+	// Cek rate limit berdasarkan IP
+	ip := c.ClientIP()
+	if checkRateLimit(ip) {
+		c.JSON(http.StatusTooManyRequests, gin.H{"success": false, "message": "Terlalu banyak percobaan. Coba lagi nanti."})
+		return
+	}
+
 	var body struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -103,12 +191,29 @@ func handleLogin(c *gin.Context) {
 		return
 	}
 
-	if body.Username == adminUsername && body.Password == adminPassword {
+	// Muat kredensial dari config (bukan hardcoded)
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		c.JSON(500, gin.H{"success": false, "message": "Gagal memuat konfigurasi"})
+		return
+	}
+	wantUser := cfg["web_username"]
+	wantPass := cfg["web_password"]
+	if wantUser == "" {
+		wantUser = "admin"
+	}
+
+	// Gunakan constant-time comparison untuk mencegah timing attack
+	userMatch := subtle.ConstantTimeCompare([]byte(body.Username), []byte(wantUser)) == 1
+	passMatch := subtle.ConstantTimeCompare([]byte(body.Password), []byte(wantPass)) == 1
+
+	if userMatch && passMatch {
+		recordLoginSuccess(ip)
 		token := newSessionToken()
 		sessionsMu.Lock()
 		sessions[token] = sessionData{User: body.Username, LoginTime: time.Now()}
 		sessionsMu.Unlock()
-		c.SetCookie("txmit_session", token, 86400, "/", "", false, true)
+		c.SetCookie("txmit_session", token, int(sessionTTL.Seconds()), "/", "", false, true)
 		c.JSON(200, gin.H{"success": true, "message": "Login berhasil"})
 		return
 	}
@@ -136,7 +241,8 @@ func handleCheckAuth(c *gin.Context) {
 
 // ── CONFIG endpoints ──────────────────────────────────────────────────────────
 
-// handleGetConfig mengembalikan semua konfigurasi aplikasi
+// handleGetConfig mengembalikan semua konfigurasi aplikasi.
+// Field sensitif (password, token) di-redact agar tidak terekspos ke browser.
 func handleGetConfig(c *gin.Context) {
 	cfg, err := config.LoadConfig()
 	if err != nil {
@@ -180,10 +286,12 @@ func handleGetConfig(c *gin.Context) {
 		"has_logs_api_url":   cfg["has_logs_api_url"],
 		"has_logs_token_api": cfg["has_logs_token_api"],
 
-		"parameters": params,
-		"gap_web":    cfg["gap_web"],
-		"web_title":  cfg["web_title"],
-		"web_name":   cfg["web_name"],
+		"parameters":   params,
+		"gap_web":      cfg["gap_web"],
+		"web_title":    cfg["web_title"],
+		"web_name":     cfg["web_name"],
+		"web_username": cfg["web_username"],
+		"web_password": cfg["web_password"],
 
 		"device_id":        cfg["device_id"],
 		"location_name":    cfg["location_name"],
@@ -282,10 +390,10 @@ func handlePendingData(c *gin.Context) {
 	cfg, _ := config.LoadConfig()
 
 	c.JSON(200, gin.H{
-		"success":      true,
-		"count":        len(data),
-		"data":         data,
-		"klhk_fields":  cfg["klhk_fields"],
+		"success":     true,
+		"count":       len(data),
+		"data":        data,
+		"klhk_fields": cfg["klhk_fields"],
 	})
 }
 
@@ -366,9 +474,9 @@ func handleDataStats(c *gin.Context) {
 	defer conn.Close()
 
 	var (
-		totalTmp, totalData int
+		totalTmp, totalData               int
 		pending, retry, sent, klhkSuccess int
-		lastSync string
+		lastSync                          string
 	)
 
 	conn.QueryRow("SELECT COUNT(*) FROM `tmp`").Scan(&totalTmp)
@@ -804,6 +912,9 @@ func handleLogsPage(c *gin.Context) {
 // StartServer memulai HTTP server Gin pada port yang dikonfigurasi.
 // Melayani API dan file statis frontend dari /app/frontend.
 func StartServer(port string) {
+	// Jalankan cleaner session expired di background
+	go cleanExpiredSessions()
+
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())

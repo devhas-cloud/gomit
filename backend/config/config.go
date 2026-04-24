@@ -13,12 +13,29 @@ import (
 )
 
 // AppDir adalah direktori root aplikasi.
-// Override dengan env APP_DIR untuk dev lokal. Default: /app (Docker).
+//
+// Prioritas resolusi (dari tertinggi ke terendah):
+//  1. Env APP_DIR  → override eksplisit, berlaku di semua environment
+//  2. /.dockerenv  → auto-detect Docker container → gunakan /app
+//  3. os.Getwd()   → lokal (go run . / binary di project dir)
+//
+// Contoh lokal  : jalankan `go run .` dari root project, APP_DIR tidak perlu di-set
+// Contoh Docker : tidak perlu set APP_DIR, otomatis terdeteksi → /app
+// Contoh custom : APP_DIR=/data/txmit ./txmit
 var AppDir = func() string {
+	// 1. Override eksplisit
 	if d := os.Getenv("APP_DIR"); d != "" {
 		return d
 	}
-	return "/app"
+	// 2. Auto-detect Docker
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return "/app"
+	}
+	// 3. Lokal: gunakan working directory saat binary dijalankan
+	if wd, err := os.Getwd(); err == nil {
+		return wd
+	}
+	return "."
 }()
 
 var (
@@ -42,6 +59,7 @@ var ValidFields = map[string]bool{
 	"parameters": true, "gap_web": true, "web_title": true, "web_name": true,
 	"device_id": true, "location_name": true, "software_version": true,
 	"geo_latitude": true, "geo_longitude": true,
+	"web_username": true, "web_password": true,
 }
 
 // defaultValues berisi semua nilai default konfigurasi aplikasi
@@ -55,17 +73,17 @@ var defaultValues = map[string]string{
 	"db_user":            "logix",
 	"db_password":        "logix",
 	"klhk_status":        "inactive",
-	"klhk_api_url":       "https://sparing.kemenlh.go.id/api/send-hourly",
-	"klhk_token_url":     "https://sparing.kemenlh.go.id/api/secret-sensor",
+	"klhk_api_url":       "https://sparing.comi/send-hourly",
+	"klhk_token_url":     "https://sparing.com/example-token",
 	"klhk_uid":           "",
 	"klhk_fields":        "datetime,pH,cod,tss,nh3n,flow",
 	"klhk_max_dup_retry": "3",
 	"klhk_target_minute": "5,10,15",
 	"has_status":         "inactive",
-	"has_api_url":        "https://api.hasportal.com/api/v1/data",
+	"has_api_url":        "https://api.has.com/api/v1/data",
 	"has_token_api":      "",
 	"has_fields":         "datetime,pH,cod,tss,nh3n,flow,wtemp,orp,turb,tds,conduct,do,depth,bod,wpress",
-	"has_logs_api_url":   "https://api.hasportal.com/api/v1/logs",
+	"has_logs_api_url":   "https://api.has.com/api/v1/logs",
 	"has_logs_token_api": "",
 	"parameters":         "pH,cod,tss,nh3n,flow,wtemp,orp,turb,tds,conduct,do,depth,bod,wpress",
 	"gap_web":            "3",
@@ -76,6 +94,9 @@ var defaultValues = map[string]string{
 	"software_version":   "1.0.0",
 	"geo_latitude":       "-6.5224399",
 	"geo_longitude":      "106.8384747",
+	// Kredensial login web dashboard (WAJIB diganti sebelum deploy)
+	"web_username": "admin",
+	"web_password": "admin",
 }
 
 // allColumns urutan kolom di tabel config (untuk INSERT)
@@ -89,6 +110,7 @@ var allColumns = []string{
 	"parameters", "gap_web", "web_title", "web_name",
 	"device_id", "location_name", "software_version",
 	"geo_latitude", "geo_longitude",
+	"web_username", "web_password",
 }
 
 // ensureDefault memastikan tabel config ada dan berisi nilai default jika belum ada
@@ -103,16 +125,26 @@ func ensureDefault(db *sql.DB) error {
 		has_logs_api_url TEXT, has_logs_token_api TEXT,
 		parameters TEXT, gap_web TEXT, web_title TEXT, web_name TEXT,
 		device_id TEXT, location_name TEXT, software_version TEXT,
-		geo_latitude TEXT, geo_longitude TEXT
+		geo_latitude TEXT, geo_longitude TEXT,
+		web_username TEXT, web_password TEXT
 	)`
 	if _, err := db.Exec(createSQL); err != nil {
 		return fmt.Errorf("buat tabel config: %w", err)
+	}
+
+	// Migrasi: tambah kolom baru jika belum ada (untuk upgrade dari versi lama)
+	for _, col := range []string{"web_username", "web_password"} {
+		db.Exec(`ALTER TABLE config ADD COLUMN "` + col + `" TEXT`)
 	}
 
 	// Cek apakah baris id=1 sudah ada
 	var count int
 	db.QueryRow("SELECT COUNT(*) FROM config WHERE id=1").Scan(&count)
 	if count > 0 {
+		// Pastikan kolom baru terisi nilai default jika NULL (upgrade existing install)
+		for _, col := range []string{"web_username", "web_password"} {
+			db.Exec(`UPDATE config SET "`+col+`"=? WHERE id=1 AND ("`+col+`" IS NULL OR "`+col+`"='')`, defaultValues[col])
+		}
 		return nil
 	}
 

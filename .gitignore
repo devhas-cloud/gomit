@@ -1,6 +1,7 @@
 venv/
 log/
 logs/*.log
+logs/*.log.*
 config/*.db
 backend/__pycache__/
 klhk/__pycache__/

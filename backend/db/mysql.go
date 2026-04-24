@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql" // driver MySQL
@@ -123,6 +124,11 @@ func Init() error {
 		db.Exec("ALTER TABLE klhk_json_encode_success ADD COLUMN category TEXT DEFAULT NULL")
 	}
 
+	// Tambah UNIQUE INDEX pada (device, date) di tabel tmp untuk cegah duplikat di level DB.
+	// Ini juga menyelesaikan race condition TOCTOU antara CheckDuplicate dan InsertData.
+	db.Exec("ALTER TABLE `tmp` ADD UNIQUE INDEX IF NOT EXISTS uq_tmp_device_date (device(100), `date`)")
+	db.Exec("ALTER TABLE `data` ADD UNIQUE INDEX IF NOT EXISTS uq_data_device_date (device(100), `date`)")
+
 	log.Println("[DB] Tabel MySQL berhasil diinisialisasi")
 	return nil
 }
@@ -186,6 +192,7 @@ func CheckDuplicate(device string, date time.Time) bool {
 
 // InsertData memasukkan data sensor ke tabel tmp.
 // Mengembalikan nil jika berhasil, ErrDuplicate jika sudah ada, atau error lain jika gagal koneksi/insert.
+// UNIQUE INDEX di DB menjadi penjaga akhir terhadap race condition TOCTOU.
 func InsertData(deviceID string, data SensorData) error {
 	if CheckDuplicate(deviceID, data.Date) {
 		return ErrDuplicate
@@ -212,6 +219,11 @@ func InsertData(deviceID string, data SensorData) error {
 		toNullable(data.NO3), toNullable(data.WTemp), toNullable(data.WPress),
 	)
 	if err != nil {
+		// MySQL error 1062 = Duplicate entry (UNIQUE constraint violated)
+		// Tangani sebagai ErrDuplicate agar caller bisa membedakannya
+		if strings.Contains(err.Error(), "1062") || strings.Contains(err.Error(), "Duplicate entry") {
+			return ErrDuplicate
+		}
 		return fmt.Errorf("insert gagal: %w", err)
 	}
 

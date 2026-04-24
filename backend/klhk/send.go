@@ -111,7 +111,8 @@ func getJWTToken(tokenURL string, tz *time.Location, logger func(*time.Location,
 	if token == "" {
 		return "", fmt.Errorf("token kosong dari server")
 	}
-	logger(tz, "Token JWT didapatkan: "+token)
+	// Tidak log nilai token untuk keamanan (credential exposure)
+	logger(tz, "Token JWT berhasil didapatkan")
 	return token, nil
 }
 
@@ -235,7 +236,8 @@ func kirimKeLHK(tz *time.Location, uid, apiEndpoint, tokenURL string,
 		logger(tz, "Gagal encode JWT: "+err.Error())
 		return
 	}
-	logger(tz, "Encoded JWT: "+encoded)
+	// Tidak log encoded JWT (berisi data kredensial)
+	logger(tz, fmt.Sprintf("Payload JWT dikodekan, panjang=%d karakter", len(encoded)))
 
 	// 3. POST ke KLHK API dengan body {"token": <encoded_jwt>}
 	reqBody, _ := json.Marshal(map[string]string{"token": encoded})
