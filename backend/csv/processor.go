@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"txmit/backend/config"
-	"txmit/backend/db"
+	"gomit/backend/config"
+	"gomit/backend/db"
 )
 
 // csvFolder adalah direktori tempat file CSV masuk
@@ -26,7 +26,7 @@ var csvFolder = config.AppDir + "/csv"
 var columnMap = map[string]string{
 	"measurement interval": "Interval_Timestamp",
 
-	"ph - measured": "ph",
+	"ph - measured":  "ph",
 	"orp - measured": "orp",
 	"tds - measured": "tds",
 
@@ -44,7 +44,7 @@ var columnMap = map[string]string{
 
 	"battery - measured": "battery",
 
-	"depth - measured":    "depth",
+	"depth - measured":     "depth",
 	"kedalaman - measured": "depth",
 
 	"debit - measured": "flow",

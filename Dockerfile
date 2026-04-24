@@ -9,7 +9,7 @@ RUN go mod download
 
 # Salin seluruh source dan build binary statis
 COPY . .
-RUN CGO_ENABLED=0 go build -o txmit .
+RUN CGO_ENABLED=0 go build -o gomit .
 
 # ─────────────────────────────────────────
 # Stage 2: Runtime image minimal
@@ -21,9 +21,9 @@ RUN apk add --no-cache tzdata ca-certificates
 WORKDIR /app
 
 # Salin binary dan file frontend dari stage builder
-COPY --from=builder /build/txmit /app/txmit
+COPY --from=builder /build/gomit /app/gomit
 COPY frontend/ /app/frontend/
 
 EXPOSE 5010
 
-CMD ["/app/txmit"]
+CMD ["/app/gomit"]

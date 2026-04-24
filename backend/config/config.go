@@ -21,7 +21,7 @@ import (
 //
 // Contoh lokal  : jalankan `go run .` dari root project, APP_DIR tidak perlu di-set
 // Contoh Docker : tidak perlu set APP_DIR, otomatis terdeteksi → /app
-// Contoh custom : APP_DIR=/data/txmit ./txmit
+// Contoh custom : APP_DIR=/data/gomit ./gomit
 var AppDir = func() string {
 	// 1. Override eksplisit
 	if d := os.Getenv("APP_DIR"); d != "" {

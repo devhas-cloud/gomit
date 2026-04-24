@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"gomit/backend/config"
+
 	_ "github.com/go-sql-driver/mysql" // driver MySQL
-	"txmit/backend/config"
 )
 
 // ErrDuplicate adalah sentinel error yang dikembalikan InsertData ketika data sudah ada di DB.

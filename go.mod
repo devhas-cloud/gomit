@@ -1,4 +1,4 @@
-module txmit
+module gomit
 
 go 1.22
 

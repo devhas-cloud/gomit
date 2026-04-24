@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	"txmit/backend/config"
-	"txmit/backend/db"
-	"txmit/backend/klhk"
+	"gomit/backend/config"
+	"gomit/backend/db"
+	"gomit/backend/klhk"
 
 	"github.com/gin-gonic/gin"
 )
@@ -68,7 +68,7 @@ func newSessionToken() string {
 // getSession mengambil data session dari cookie request.
 // Session expired (> sessionTTL) dihapus otomatis.
 func getSession(c *gin.Context) (sessionData, bool) {
-	token, err := c.Cookie("txmit_session")
+	token, err := c.Cookie("gomit_session")
 	if err != nil {
 		return sessionData{}, false
 	}
@@ -213,7 +213,7 @@ func handleLogin(c *gin.Context) {
 		sessionsMu.Lock()
 		sessions[token] = sessionData{User: body.Username, LoginTime: time.Now()}
 		sessionsMu.Unlock()
-		c.SetCookie("txmit_session", token, int(sessionTTL.Seconds()), "/", "", false, true)
+		c.SetCookie("gomit_session", token, int(sessionTTL.Seconds()), "/", "", false, true)
 		c.JSON(200, gin.H{"success": true, "message": "Login berhasil"})
 		return
 	}
@@ -223,13 +223,13 @@ func handleLogin(c *gin.Context) {
 
 // handleLogout menghapus session aktif
 func handleLogout(c *gin.Context) {
-	token, err := c.Cookie("txmit_session")
+	token, err := c.Cookie("gomit_session")
 	if err == nil {
 		sessionsMu.Lock()
 		delete(sessions, token)
 		sessionsMu.Unlock()
 	}
-	c.SetCookie("txmit_session", "", -1, "/", "", false, true)
+	c.SetCookie("gomit_session", "", -1, "/", "", false, true)
 	c.JSON(200, gin.H{"success": true, "message": "Logout berhasil"})
 }
 

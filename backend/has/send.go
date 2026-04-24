@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"txmit/backend/config"
-	"txmit/backend/db"
+	"gomit/backend/config"
+	"gomit/backend/db"
 )
 
 // hasLogger menulis ke /app/logs/has-send.log

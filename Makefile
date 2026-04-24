@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# txmit — Makefile
+# gomit — Makefile
 # Gunakan `make <target>` untuk menjalankan perintah yang diinginkan.
 #
 #   LOCAL  : make run          → go run . (AppDir = CWD otomatis)
@@ -16,11 +16,11 @@ run:
 
 ## Build binary lokal
 build:
-	go build -o txmit .
+	go build -o gomit .
 
 ## Hapus binary hasil build
 clean:
-	rm -f txmit
+	rm -f gomit
 
 # ── Docker ───────────────────────────────────────────────────────────────────
 
@@ -28,7 +28,7 @@ clean:
 docker-build:
 	mkdir -p logs csv config
 	chmod 777 logs csv config
-	docker-compose build --no-cache txmit
+	docker-compose build --no-cache gomit
 
 ## Jalankan semua service Docker di background
 docker-up:
@@ -39,9 +39,9 @@ docker-up:
 docker-down:
 	docker-compose down
 
-## Restart hanya service txmit (tanpa rebuild)
+## Restart hanya service gomit (tanpa rebuild)
 docker-restart:
-	docker-compose restart txmit
+	docker-compose restart gomit
 
 ## Build image + jalankan semua container (full deploy)
 deploy: docker-build docker-up
@@ -55,4 +55,4 @@ logs:
 
 ## Tail log dari dalam container Docker
 docker-logs:
-	docker-compose logs -f txmit
+	docker-compose logs -f gomit

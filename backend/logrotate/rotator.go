@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"txmit/backend/config"
+	"gomit/backend/config"
 )
 
 const (

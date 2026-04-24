@@ -1,4 +1,4 @@
-# txmit — Water Quality Monitoring System (WQMS)
+# GoMit — Golang Transmiter 
 
 Sistem *monitoring* kualitas air (WQMS) berupa *backend service* yang memproses hasil rekaman sensor (dari file CSV) dan mendistribusikannya secara otomatis ke portal Server.  
 Dibangun menggunakan **Go 1.22**.
@@ -27,7 +27,7 @@ Dibangun menggunakan **Go 1.22**.
   - *Web UI Dashboard* untuk memantau data, memicu paksa (*manual trigger*) pengiriman/retry, dan mengubah konfigurasi target API.
 
 ## Arsitektur & Alur Program
-Binary `txmit` mengeksekusi 5 *background worker* (goroutine) dan 1 HTTP server berjalan konkuren di *single process*:
+Binary `gomit` mengeksekusi 5 *background worker* (goroutine) dan 1 HTTP server berjalan konkuren di *single process*:
 
 1. **CSV Processor**: Membaca file CSV di subfolder `csv/` setiap 1 menit, mengekstrak data sensor, dan menyimpannya ke MySQL (`tmp`).
 2. **HAS Sender**: Menarik antrian di `tmp` yang belum dikirim ke HAS, lalu mengirim ke API Portal HAS setiap menit.
@@ -40,7 +40,7 @@ Binary `txmit` mengeksekusi 5 *background worker* (goroutine) dan 1 HTTP server 
 Berikut adalah arsitektur struktur kode sumber pada modul sistem:
 
 ```text
-txmit/
+gomit/
 ├── backend/              # Inti Sistem & Worker Services
 │   ├── config/           # Resolusi AppDir dinamis & koneksi pengaturan SQLite 
 │   ├── csv/              # File watcher & ekstraktor variabel sensor (parser)
@@ -131,7 +131,7 @@ Sistem dipecah membuang laporan konsol ke beberapa stream yang berbeda (sudah di
 - `GET /api/stats` : Menampilkan ringkasan baris data yang mengantri (pending, retry) dan sukses direkam.
 - `POST /api/send/manual` : Mem-bypaas logika timer sistem dengan memaksa kirim sisa tumpukan antrian secara manual ke instansi tujuan.
 - `POST /api/retry/manual` : Memerintah engine modul untuk mengulangi baris-baris data `retry` secara spesifik, tanpa tunduk pada hitungan target waktu.
-- `GET /api/logs/:type` : Pipa keluaran murni log *realtime* aplikasi.# txmit — Water Quality Monitoring System (WQMS)
+- `GET /api/logs/:type` : Pipa keluaran murni log *realtime* aplikasi.# gomit — Water Quality Monitoring System (WQMS)
 
 Sistem monitoring kualitas air yang mengirimkan data sensor ke portal **HAS** dan **KLHK** secara otomatis.  
 Dibangun dengan **Go 1.22**.
@@ -154,10 +154,10 @@ Dibangun dengan **Go 1.22**.
 
 ## Arsitektur
 
-Binary tunggal (`txmit`) menjalankan 5 service secara bersamaan menggunakan goroutine:
+Binary tunggal (`gomit`) menjalankan 5 service secara bersamaan menggunakan goroutine:
 
 ```
-txmit (single binary)
+gomit (single binary)
 ├── CSV Processor   — baca file CSV dari /app/csv tiap menit → MySQL tmp
 ├── HAS Sender      — kirim data ke HAS Portal API tiap menit
 ├── KLHK Send       — kirim data pending ke KLHK API tiap jam (menit=0)
@@ -196,7 +196,7 @@ MySQL: tabel tmp
 ### Menggunakan Docker (Disarankan)
 
 ```bash
-cd /path/to/txmit
+cd /path/to/gomit
 
 # Build image Docker (multi-stage, binary statis)
 docker-compose build
@@ -215,10 +215,10 @@ go version
 go mod tidy
 
 # Build binary
-go build -o txmit .
+go build -o gomit .
 
 # Jalankan langsung
-./txmit
+./gomit
 ```
 
 ---
@@ -228,11 +228,11 @@ go build -o txmit .
 ### Docker Compose (Produksi)
 
 ```bash
-# Jalankan semua service (txmit + database)
+# Jalankan semua service (gomit + database)
 docker-compose up -d
 
 # Lihat log real-time
-docker-compose logs -f txmit
+docker-compose logs -f gomit
 
 # Hentikan
 docker-compose down
@@ -405,7 +405,7 @@ tail -f logs/send.log
 ## Struktur Proyek
 
 ```
-txmit/
+gomit/
 ├── main.go                     # Entry point, launcher goroutine
 ├── go.mod                      # Module & dependensi Go
 ├── go.sum                      # Checksum dependensi

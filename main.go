@@ -1,4 +1,4 @@
-// txmit - Water Quality Monitoring System (WQMS)
+// gomit - Water Quality Monitoring System (WQMS)
 // Entry point utama yang menjalankan semua service sebagai goroutine dalam satu proses.
 //
 // Service yang dijalankan:
@@ -16,13 +16,13 @@ import (
 	"syscall"
 	"time"
 
-	"txmit/backend/config"
-	"txmit/backend/csv"
-	"txmit/backend/db"
-	"txmit/backend/has"
-	"txmit/backend/klhk"
-	"txmit/backend/logrotate"
-	"txmit/backend/web"
+	"gomit/backend/config"
+	"gomit/backend/csv"
+	"gomit/backend/db"
+	"gomit/backend/has"
+	"gomit/backend/klhk"
+	"gomit/backend/logrotate"
+	"gomit/backend/web"
 )
 
 func main() {
@@ -31,18 +31,18 @@ func main() {
 	os.MkdirAll(config.AppDir+"/csv", 0755)
 	os.MkdirAll(config.AppDir+"/config", 0755)
 
-	log.Println("[txmit] Memulai aplikasi...")
+	log.Println("[gomit] Memulai aplikasi...")
 
 	// Inisialisasi konfigurasi default (buat SQLite jika belum ada)
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		log.Fatalf("[txmit] Gagal load config: %v", err)
+		log.Fatalf("[gomit] Gagal load config: %v", err)
 	}
 
 	// Inisialisasi tabel MySQL (data, tmp, klhk_json_encode_success)
 	if err := db.Init(); err != nil {
-		log.Printf("[txmit] Peringatan: gagal inisialisasi MySQL: %v", err)
-		log.Printf("[txmit] Service tetap berjalan. Pastikan MySQL siap sebelum data masuk.")
+		log.Printf("[gomit] Peringatan: gagal inisialisasi MySQL: %v", err)
+		log.Printf("[gomit] Service tetap berjalan. Pastikan MySQL siap sebelum data masuk.")
 	}
 
 	// Jalankan setiap service sebagai goroutine dengan pemulihan otomatis jika panic
@@ -67,12 +67,12 @@ func main() {
 		web.StartServer(port)
 	}()
 
-	log.Printf("[txmit] Semua service berjalan. Web server di port %s", port)
-	log.Printf("[txmit] Tekan Ctrl+C untuk berhenti.")
+	log.Printf("[gomit] Semua service berjalan. Web server di port %s", port)
+	log.Printf("[gomit] Tekan Ctrl+C untuk berhenti.")
 
 	// Tunggu sinyal shutdown
 	<-quit
-	log.Println("[txmit] Menerima sinyal shutdown. Menghentikan aplikasi...")
+	log.Println("[gomit] Menerima sinyal shutdown. Menghentikan aplikasi...")
 }
 
 // runWithRecover menjalankan fungsi dengan pemulihan otomatis jika terjadi panic.

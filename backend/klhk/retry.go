@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"txmit/backend/config"
+	"gomit/backend/config"
 )
 
 // ── Status tracking ──────────────────────────────────────────────────────────

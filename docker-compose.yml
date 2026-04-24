@@ -1,9 +1,9 @@
 version: "3.9"
 
 services:
-  txmit:
+  gomit:
     build: .
-    container_name: txmit
+    container_name: gomit
     network_mode: "host"
     volumes:
       # Mount direktori CSV untuk input data dari FTP
